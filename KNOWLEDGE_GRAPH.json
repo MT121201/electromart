@@ -1,0 +1,271 @@
+{
+  "_meta": {
+    "version": "0.1.0",
+    "phase": "Phase 0 — Foundation",
+    "last_updated": "2025-03-22",
+    "description": "Live directed graph of API endpoints, agent states, DB tables, worker functions and their relationships. Update on every new endpoint, agent tool, or worker job."
+  },
+  "nodes": [
+    {
+      "id": "api.health",
+      "type": "api_endpoint",
+      "label": "GET /health",
+      "file": "services/api/app/routers/health.py",
+      "description": "Liveness probe — checks DB and Redis connectivity"
+    },
+    {
+      "id": "db.categories",
+      "type": "db_table",
+      "label": "categories",
+      "description": "Product category tree with optional parent_id for hierarchy"
+    },
+    {
+      "id": "db.components",
+      "type": "db_table",
+      "label": "components",
+      "description": "Core product catalog — SKU, price (VND), stock, tags, full-text search"
+    },
+    {
+      "id": "db.component_specs",
+      "type": "db_table",
+      "label": "component_specs",
+      "description": "Flexible key-value specs per component (voltage, interface, pins, etc.)"
+    },
+    {
+      "id": "db.component_images",
+      "type": "db_table",
+      "label": "component_images",
+      "description": "Product images — storage_key points to MinIO object"
+    },
+    {
+      "id": "db.manuals",
+      "type": "db_table",
+      "label": "manuals",
+      "description": "PDF manual metadata. Actual file in MinIO. Ingestion status tracked."
+    },
+    {
+      "id": "db.kb_chunks",
+      "type": "db_table",
+      "label": "kb_chunks",
+      "description": "Typed knowledge chunks extracted from manuals (wiring_guide, code_example, etc.)"
+    },
+    {
+      "id": "db.vector_embeddings",
+      "type": "db_table",
+      "label": "vector_embeddings",
+      "description": "pgvector 1536-dim embeddings for semantic search over KB chunks and projects"
+    },
+    {
+      "id": "db.projects",
+      "type": "db_table",
+      "label": "projects",
+      "description": "Project blueprints (Arduino self-driving car, etc.) with BOM links"
+    },
+    {
+      "id": "db.project_components",
+      "type": "db_table",
+      "label": "project_components",
+      "description": "Bill of materials — which components a project needs"
+    },
+    {
+      "id": "db.orders",
+      "type": "db_table",
+      "label": "orders",
+      "description": "Customer orders — no account needed, payment via bank transfer (PAY-XXXX code)"
+    },
+    {
+      "id": "db.order_items",
+      "type": "db_table",
+      "label": "order_items",
+      "description": "Snapshotted line items (price/name frozen at order time)"
+    },
+    {
+      "id": "db.payment_records",
+      "type": "db_table",
+      "label": "payment_records",
+      "description": "Immutable audit log of every payment event"
+    },
+    {
+      "id": "db.inventory_events",
+      "type": "db_table",
+      "label": "inventory_events",
+      "description": "Immutable stock movement log (sale, restock, adjustment)"
+    },
+    {
+      "id": "db.code_service_requests",
+      "type": "db_table",
+      "label": "code_service_requests",
+      "description": "Custom firmware requests — multi-turn conversation + GitHub delivery"
+    },
+    {
+      "id": "db.admin_users",
+      "type": "db_table",
+      "label": "admin_users",
+      "description": "Internal staff accounts — bcrypt passwords, role-based (staff/manager/superadmin)"
+    },
+    {
+      "id": "db.agent_logs",
+      "type": "db_table",
+      "label": "agent_logs",
+      "description": "Every Claude API call logged with token counts for cost tracking and audit"
+    },
+    {
+      "id": "db.daily_reports",
+      "type": "db_table",
+      "label": "daily_reports",
+      "description": "Cached daily business report snapshots from Report Agent"
+    },
+    {
+      "id": "db.restock_imports",
+      "type": "db_table",
+      "label": "restock_imports",
+      "description": "Excel restock import jobs with row-level error tracking"
+    },
+    {
+      "id": "infra.postgres",
+      "type": "infrastructure",
+      "label": "PostgreSQL 16 + pgvector",
+      "description": "Primary database — all domains in one instance"
+    },
+    {
+      "id": "infra.redis",
+      "type": "infrastructure",
+      "label": "Redis 7",
+      "description": "Job queue (ARQ), session cache, JWT revocation, rate limiting"
+    },
+    {
+      "id": "infra.minio",
+      "type": "infrastructure",
+      "label": "MinIO",
+      "description": "S3-compatible object storage — PDFs, component images, payment QRs, backups"
+    }
+  ],
+  "edges": [
+    {
+      "from": "api.health",
+      "to": "infra.postgres",
+      "relation": "reads",
+      "description": "SELECT 1 liveness check"
+    },
+    {
+      "from": "api.health",
+      "to": "infra.redis",
+      "relation": "reads",
+      "description": "PING liveness check"
+    },
+    {
+      "from": "db.components",
+      "to": "db.categories",
+      "relation": "references",
+      "description": "category_id FK"
+    },
+    {
+      "from": "db.component_specs",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.component_images",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.component_images",
+      "to": "infra.minio",
+      "relation": "references",
+      "description": "storage_key points to MinIO object at components/{id}/*.webp"
+    },
+    {
+      "from": "db.manuals",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK (nullable — some manuals are generic)"
+    },
+    {
+      "from": "db.manuals",
+      "to": "infra.minio",
+      "relation": "references",
+      "description": "storage_key points to MinIO object at manuals/{id}/*.pdf"
+    },
+    {
+      "from": "db.kb_chunks",
+      "to": "db.manuals",
+      "relation": "references",
+      "description": "manual_id FK (SET NULL on delete)"
+    },
+    {
+      "from": "db.kb_chunks",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK"
+    },
+    {
+      "from": "db.vector_embeddings",
+      "to": "db.kb_chunks",
+      "relation": "references",
+      "description": "kb_chunk_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.vector_embeddings",
+      "to": "db.projects",
+      "relation": "references",
+      "description": "project_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.project_components",
+      "to": "db.projects",
+      "relation": "references",
+      "description": "project_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.project_components",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK"
+    },
+    {
+      "from": "db.orders",
+      "to": "db.admin_users",
+      "relation": "references",
+      "description": "payment_confirmed_by FK"
+    },
+    {
+      "from": "db.order_items",
+      "to": "db.orders",
+      "relation": "references",
+      "description": "order_id FK (CASCADE DELETE)"
+    },
+    {
+      "from": "db.order_items",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK"
+    },
+    {
+      "from": "db.payment_records",
+      "to": "db.orders",
+      "relation": "references",
+      "description": "order_id FK"
+    },
+    {
+      "from": "db.inventory_events",
+      "to": "db.components",
+      "relation": "references",
+      "description": "component_id FK"
+    },
+    {
+      "from": "db.code_service_requests",
+      "to": "db.orders",
+      "relation": "references",
+      "description": "order_id FK (nullable)"
+    },
+    {
+      "from": "db.code_service_requests",
+      "to": "db.projects",
+      "relation": "references",
+      "description": "project_id FK (nullable)"
+    }
+  ]
+}

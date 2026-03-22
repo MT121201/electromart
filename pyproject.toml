@@ -1,0 +1,30 @@
+[project]
+name = "electromart"
+version = "1.0.0"
+description = "AI-native electronics retail platform for makers and engineers in Vietnam"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["services/api/tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.coverage.run]
+source = ["services", "shared", "workers"]
+omit = ["*/tests/*", "*/migrations/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+
+[tool.bandit]
+targets = ["services", "shared", "workers"]
+skips = ["B101"]  # assert in tests
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+select = ["E", "F", "W", "I", "N", "UP"]
+ignore = ["E501"]

@@ -1,0 +1,178 @@
+version: '3.9'
+
+# Development stack — hot reload, no SSL, MinIO console exposed
+# Run: docker compose -f infra/docker-compose.dev.yml up
+
+networks:
+  electromart_dev:
+    driver: bridge
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:
+  minio_dev_data:
+
+services:
+
+  # ─────────────────────────────────────────
+  # API (FastAPI — hot reload)
+  # ─────────────────────────────────────────
+  api:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    command: uvicorn services.api.app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    env_file: ../.env.local
+    environment:
+      - APP_ENV=development
+      - DEBUG=true
+      - DATABASE_URL=postgresql+asyncpg://em_user:devpassword@postgres:5432/electromart
+      - DATABASE_URL_SYNC=postgresql://em_user:devpassword@postgres:5432/electromart
+      - REDIS_URL=redis://redis:6379/0
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_SECURE=false
+    volumes:
+      - ../services:/app/services
+      - ../shared:/app/shared
+      - ../alembic:/app/alembic
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [electromart_dev]
+
+  # ─────────────────────────────────────────
+  # Email Worker
+  # ─────────────────────────────────────────
+  worker-email:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    command: arq services.api.app.workers.email_worker.WorkerSettings
+    env_file: ../.env.local
+    environment:
+      - APP_ENV=development
+      - DATABASE_URL=postgresql+asyncpg://em_user:devpassword@postgres:5432/electromart
+      - REDIS_URL=redis://redis:6379/0
+    depends_on: [redis, postgres, api]
+    networks: [electromart_dev]
+
+  # ─────────────────────────────────────────
+  # Agent Worker (heavy jobs)
+  # ─────────────────────────────────────────
+  worker-agent:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    command: arq services.api.app.workers.agent_worker.WorkerSettings
+    env_file: ../.env.local
+    environment:
+      - APP_ENV=development
+      - DATABASE_URL=postgresql+asyncpg://em_user:devpassword@postgres:5432/electromart
+      - REDIS_URL=redis://redis:6379/0
+    depends_on: [redis, postgres]
+    networks: [electromart_dev]
+
+  # ─────────────────────────────────────────
+  # Shop Frontend
+  # ─────────────────────────────────────────
+  shop-frontend:
+    build:
+      context: ../frontend/apps/shop
+      dockerfile: Dockerfile
+    command: npm run dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NODE_ENV=development
+    volumes:
+      - ../frontend/apps/shop:/app
+      - /app/node_modules
+      - /app/.next
+    networks: [electromart_dev]
+
+  # ─────────────────────────────────────────
+  # Admin Frontend
+  # ─────────────────────────────────────────
+  admin-frontend:
+    build:
+      context: ../frontend/apps/admin
+      dockerfile: Dockerfile
+    command: npm run dev
+    ports:
+      - "3001:3001"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - PORT=3001
+      - NODE_ENV=development
+    volumes:
+      - ../frontend/apps/admin:/app
+      - /app/node_modules
+      - /app/.next
+    networks: [electromart_dev]
+
+  # ─────────────────────────────────────────
+  # PostgreSQL 16 + pgvector
+  # ─────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=electromart
+      - POSTGRES_USER=em_user
+      - POSTGRES_PASSWORD=devpassword
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql
+    networks: [electromart_dev]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U em_user -d electromart"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─────────────────────────────────────────
+  # Redis 7
+  # ─────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_dev_data:/data
+    networks: [electromart_dev]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────
+  # MinIO (S3-compatible object storage)
+  # Console at http://localhost:9001 (dev only)
+  # ─────────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    ports:
+      - "9000:9000"
+      - "9001:9001"  # MinIO console — dev only
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - minio_dev_data:/data
+    networks: [electromart_dev]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3

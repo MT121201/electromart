@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ElectroMart Knowledge Graph</title>
+  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/dist/vis-network.min.js"></script>
+  <link href="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/dist/dist/vis-network.min.css" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    #header { padding: 16px 24px; background: #1e293b; border-bottom: 1px solid #334155; display: flex; align-items: center; gap: 16px; }
+    #header h1 { font-size: 18px; font-weight: 600; color: #f8fafc; }
+    #header span { font-size: 12px; color: #64748b; }
+    #legend { display: flex; gap: 12px; margin-left: auto; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+    #graph { width: 100%; height: calc(100vh - 56px); }
+    #tooltip { position: fixed; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-size: 13px; max-width: 280px; pointer-events: none; opacity: 0; transition: opacity 0.15s; z-index: 100; }
+    #tooltip h3 { font-size: 13px; font-weight: 600; margin-bottom: 4px; color: #f8fafc; }
+    #tooltip p { color: #94a3b8; line-height: 1.5; }
+    #tooltip code { font-size: 11px; color: #7dd3fc; background: #0f172a; padding: 2px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <h1>⚡ ElectroMart — Knowledge Graph</h1>
+    <span id="phase-label">Loading...</span>
+    <div id="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div> API Endpoint</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#8b5cf6"></div> DB Table</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#10b981"></div> Infrastructure</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f59e0b"></div> Worker</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div> Agent</div>
+    </div>
+  </div>
+  <div id="graph"></div>
+  <div id="tooltip"><h3 id="tt-label"></h3><p id="tt-desc"></p><code id="tt-file"></code></div>
+
+  <script>
+    const TYPE_COLORS = {
+      api_endpoint: { background: "#1d4ed8", border: "#3b82f6", highlight: { background: "#2563eb", border: "#60a5fa" } },
+      db_table:     { background: "#5b21b6", border: "#8b5cf6", highlight: { background: "#6d28d9", border: "#a78bfa" } },
+      infrastructure:{ background: "#047857", border: "#10b981", highlight: { background: "#059669", border: "#34d399" } },
+      worker:       { background: "#b45309", border: "#f59e0b", highlight: { background: "#d97706", border: "#fbbf24" } },
+      agent:        { background: "#b91c1c", border: "#ef4444", highlight: { background: "#dc2626", border: "#f87171" } },
+      function:     { background: "#0f766e", border: "#14b8a6", highlight: { background: "#0d9488", border: "#2dd4bf" } },
+    };
+
+    const RELATION_COLORS = {
+      reads:      "#64748b",
+      writes:     "#ef4444",
+      triggers:   "#f59e0b",
+      calls:      "#3b82f6",
+      references: "#475569",
+      "emits-event": "#8b5cf6",
+    };
+
+    fetch("KNOWLEDGE_GRAPH.json")
+      .then(r => r.json())
+      .then(graph => {
+        document.getElementById("phase-label").textContent =
+          `${graph._meta.phase} · Updated ${graph._meta.last_updated}`;
+
+        const nodes = new vis.DataSet(graph.nodes.map(n => ({
+          id: n.id,
+          label: n.label,
+          title: n.description,
+          color: TYPE_COLORS[n.type] || TYPE_COLORS.function,
+          font: { color: "#e2e8f0", size: 13 },
+          shape: n.type === "db_table" ? "database" : n.type === "infrastructure" ? "box" : "ellipse",
+          _meta: n,
+        })));
+
+        const edges = new vis.DataSet(graph.edges.map((e, i) => ({
+          id: i,
+          from: e.from,
+          to: e.to,
+          label: e.relation,
+          title: e.description,
+          color: { color: RELATION_COLORS[e.relation] || "#475569", highlight: "#94a3b8" },
+          font: { color: "#64748b", size: 10, align: "top" },
+          arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+          smooth: { type: "curvedCW", roundness: 0.15 },
+        })));
+
+        const network = new vis.Network(
+          document.getElementById("graph"),
+          { nodes, edges },
+          {
+            physics: {
+              solver: "forceAtlas2Based",
+              forceAtlas2Based: { gravitationalConstant: -60, springLength: 180, springConstant: 0.05 },
+              stabilization: { iterations: 200 },
+            },
+            interaction: { hover: true, tooltipDelay: 100 },
+            layout: { improvedLayout: true },
+          }
+        );
+
+        const tooltip = document.getElementById("tooltip");
+        network.on("hoverNode", params => {
+          const node = nodes.get(params.node)._meta;
+          document.getElementById("tt-label").textContent = node.label;
+          document.getElementById("tt-desc").textContent = node.description;
+          document.getElementById("tt-file").textContent = node.file || "";
+          tooltip.style.opacity = "1";
+          tooltip.style.left = params.event.center.x + 16 + "px";
+          tooltip.style.top = params.event.center.y - 16 + "px";
+        });
+        network.on("blurNode", () => { tooltip.style.opacity = "0"; });
+      })
+      .catch(err => {
+        document.getElementById("phase-label").textContent = "Error loading graph — " + err.message;
+      });
+  </script>
+</body>
+</html>
